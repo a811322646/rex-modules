@@ -10,7 +10,7 @@
       "title": "国产-91短视频",
       "description": "91短视频（自建）· 短视频（最新/美女正妹/91大神/国产高清/国产AV/门事件/大象传媒/情趣综艺）/ AV电影（最新/无码/中字/动漫/经典三级/欧美性爱/AV解说/女优）/ 搜索，女优可按人选片，封面走自建中转",
       "requiredVersion": "0.0.7",
-      "version": "1.1.15",
+      "version": "1.1.16",
       "author": "小花生",
       "icon": "https://icon-2.ee.frcfwb.cn/no/icon-192x192.png",
       "url": "https://raw.githubusercontent.com/xhs134/rex-modules/main/modules/91short.js"
@@ -20,7 +20,7 @@
       "title": "国产-每日大赛",
       "description": "每日大赛（mrds66）· 最新/分类/搜索 · 列表已过滤广告与站务推广卡，详情封面与列表一致、只保留视频流",
       "requiredVersion": "0.0.7",
-      "version": "1.0.28",
+      "version": "1.0.29",
       "author": "小花生",
       "icon": "https://xhs-icons.hsf134520.workers.dev/mrds.png",
       "url": "https://raw.githubusercontent.com/xhs134/rex-modules/main/modules/mrds66.js"
@@ -30,7 +30,7 @@
       "title": "国产-91Porn",
       "description": "91Porn（自建）· 91原创/当前最热/本月最热/十分钟以上/二十分钟以上/本月收藏/最近加精/高清/每月最热/本月讨论/收藏最多/搜索 · 列表已过滤诱饵卡，详情封面与列表一致、只保留视频流",
       "requiredVersion": "0.0.7",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "author": "小花生",
       "icon": "https://xhs-icons.hsf134520.workers.dev/91porn.png",
       "url": "https://raw.githubusercontent.com/xhs134/rex-modules/main/modules/91porn.js"
@@ -50,7 +50,7 @@
       "title": "国产-51吃瓜",
       "description": "51吃瓜网 · 首页/今日吃瓜/AI短剧/全站分类 + 搜索 · 详情只保留视频流，封面为加密图需自备中转",
       "requiredVersion": "0.0.7",
-      "version": "1.4.10",
+      "version": "1.4.11",
       "author": "小花生",
       "icon": "https://xhs-icons.hsf134520.workers.dev/51cg.png",
       "url": "https://raw.githubusercontent.com/xhs134/rex-modules/main/modules/chigua.js"
@@ -60,7 +60,7 @@
       "title": "短剧-黄果短剧",
       "description": "黄果短剧（自建）· 热门推荐视频/最近上新/黄果原创/AI短剧/AI漫剧/排行榜/专题/标签/搜索，封面走自建中转解密，播放现取签名流",
       "requiredVersion": "0.0.7",
-      "version": "1.0.26",
+      "version": "1.0.27",
       "author": "小花生",
       "icon": "https://huangguoai.com/apple-touch-icon.png",
       "url": "https://raw.githubusercontent.com/xhs134/rex-modules/main/modules/huangguoai.js"
@@ -100,7 +100,7 @@
       "title": "国产-探花91精选",
       "description": "探花91精选（自建）",
       "requiredVersion": "0.0.7",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "author": "小花生",
       "icon": "https://raw.githubusercontent.com/xhs134/icons/436016e42f9ce48332abd6b1dddb0b3caeb5628c/xhs-collection.png",
       "url": "https://raw.githubusercontent.com/xhs134/rex-modules/main/modules/th91.js"
