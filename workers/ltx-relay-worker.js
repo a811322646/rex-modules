@@ -1,4 +1,4 @@
-// ltx-relay v1.1.23 — Jasna-LTX catalog relay for Rex module
+// ltx-relay v1.1.25 — Jasna-LTX catalog relay for Rex module
 // Data: qun950303/jasna-ltx mirror (data/movies.json), refreshed hourly.
 // v1.1.0: slim cache + stale-while-revalidate + precomputed sorts + edge-cached /items,
 // so cold isolates answer fast instead of re-fetching/parsing the 13MB source per request.
@@ -14,6 +14,29 @@ function dmmCover(code) {
   const cid = "1" + m[1].toLowerCase() + m[2].padStart(5, "0");
   return "https://pics.dmm.co.jp/digital/video/" + cid + "/" + cid + "pl.jpg";
 }
+
+async function stillsFor(code) {
+  const m = /^([A-Z]+)-(\d+)$/i.exec(code || "");
+  if (!m) return [];
+  const plain = m[1].toLowerCase() + m[2].padStart(5, "0");
+  const cacheKey = "https://ltx-relay.cache/stills/" + plain;
+  try { const hit = await caches.default.match(cacheKey); if (hit) return await hit.json(); } catch (e) {}
+  const head = async (url) => { try { const r = await fetch(url, { method: "HEAD", redirect: "manual" }); return r.status === 200; } catch (e) { return false; } };
+  let cid = "";
+  for (const cand of [plain, "1" + plain]) {
+    if (await head("https://pics.dmm.co.jp/digital/video/" + cand + "/" + cand + "jp-1.jpg")) { cid = cand; break; }
+  }
+  let stills = [];
+  if (cid) {
+    const urls = [];
+    for (let n = 1; n <= 12; n++) urls.push("https://pics.dmm.co.jp/digital/video/" + cid + "/" + cid + "jp-" + n + ".jpg");
+    const oks = await Promise.all(urls.map(head));
+    stills = urls.filter((_, i) => oks[i]);
+  }
+  try { await caches.default.put(cacheKey, new Response(JSON.stringify(stills), { headers: { "Cache-Control": "max-age=2592000", "Content-Type": "application/json" } })); } catch (e) {}
+  return stills;
+}
+
 function slimItem(it) {
   const resources = (it.resources || []).map(r => ({ link: r.link, type: r.type, size: r.size, added_at: r.added_at, pending: !!r.pending }));
   const seen = new Set(resources.map(r => r.link));
@@ -338,7 +361,7 @@ export default {
         return json({ state: j.state, error: j.error || "", cookie, user_name: (j.data && j.data.user_name) || "" });
       }
       const data = await loadData(ctx);
-      if (u.pathname === "/health") return json({ ok: true, version: "1.1.23", total: data.items.length, updated_at: data.updated_at });
+      if (u.pathname === "/health") return json({ ok: true, version: "1.1.25", total: data.items.length, updated_at: data.updated_at });
       if (u.pathname === "/items") {
         const p = u.searchParams;
         const sort = SORTS[p.get("sort")] ? p.get("sort") : "score";
@@ -365,8 +388,9 @@ export default {
         const similar = (data.sorted.score || []).map(cd => data.byCode[cd]).filter(Boolean).filter(x => x.code !== code &&
           ((x.actors || []).some(a => (it.actors || []).includes(a)) || (it.maker && x.maker === it.maker)))
           .slice(0, 8).map(trim);
+        const stills = await stillsFor(code);
         return json({
-          item: { ...it, genreNames: (it.genres || []).map(g => (data.genres[g] || [g])[0]) },
+          item: { ...it, genreNames: (it.genres || []).map(g => (data.genres[g] || [g])[0]), stills },
           similar
         });
       }
