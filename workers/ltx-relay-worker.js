@@ -1,4 +1,4 @@
-// ltx-relay v1.1.25 — Jasna-LTX catalog relay for Rex module
+// ltx-relay v1.1.26 — Jasna-LTX catalog relay for Rex module
 // Data: qun950303/jasna-ltx mirror (data/movies.json), refreshed hourly.
 // v1.1.0: slim cache + stale-while-revalidate + precomputed sorts + edge-cached /items,
 // so cold isolates answer fast instead of re-fetching/parsing the 13MB source per request.
@@ -13,6 +13,27 @@ function dmmCover(code) {
   if (!m) return "";
   const cid = "1" + m[1].toLowerCase() + m[2].padStart(5, "0");
   return "https://pics.dmm.co.jp/digital/video/" + cid + "/" + cid + "pl.jpg";
+}
+
+function jpegSize(buf) {
+  const b = new Uint8Array(buf);
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const marker = b[i + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] };
+    }
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (len < 2) return null;
+    i += 2 + len;
+  }
+  return null;
+}
+function frontCrop(url) {
+  const t = new URL(url);
+  return "https://wsrv.nl/?url=" + encodeURIComponent(t.hostname + t.pathname) + "&w=570&h=800&fit=cover&a=right&output=jpg";
 }
 
 async function stillsFor(code) {
@@ -263,39 +284,29 @@ export default {
         let th;
         try { th = new URL(target).host; } catch (e) { return json({ error: "bad u" }, 400); }
         if (!(th.endsWith(".jdbstatic.com") || th === "jdbstatic.com" || th === "pics.dmm.co.jp")) return json({ error: "host not allowed" }, 403);
-        const cKey = req.url + "&cv=5cv=6";
+        const cKey = req.url + "&cv=7";
         const cHit = await caches.default.match(cKey);
         if (cHit) return cHit;
         const code = u.searchParams.get("code") || "";
         const tries = [];
-        const m = /^([A-Z]+)-(\d+)$/i.exec(code || "");
-        // Front-cover portrait crop of the jdbstatic spread first (matches
-        // the site's cards); full spread and DMM variants are fallbacks.
-        try {
-          const tu0 = new URL(target);
-          if (tu0.hostname.endsWith("jdbstatic.com")) {
-            tries.push("https://wsrv.nl/?url=" + encodeURIComponent(tu0.hostname + tu0.pathname) + "&w=600&h=800&fit=cover&a=right");
-          }
-        } catch (e) {}
+        const m = /^([A-Z]+)-([0-9]+)$/i.exec(code || "");
+        // Front-cover only, for every source shape (jdbstatic spread, DMM pl
+        // spread, future hosts): crop the right-hand front cover first.
+        // Landscape results are rejected below, so a full DVD spread can
+        // never reach the list/detail cards from any entry point.
+        try { tries.push(frontCrop(target)); } catch (e) {}
         if (m) {
           const s = m[1].toLowerCase(), n = m[2].padStart(5, "0");
           for (const pre of ["", "1", "118"]) {
             const cid = pre + s + n;
-            tries.push("https://pics.dmm.co.jp/digital/video/" + cid + "/" + cid + "pl.jpg");
+            tries.push(frontCrop("https://pics.dmm.co.jp/digital/video/" + cid + "/" + cid + "pl.jpg"));
           }
-        }
-        if (!tries.includes(target)) tries.push(target);
-        try {
-          const tu = new URL(target);
-          if (tu.hostname.endsWith("jdbstatic.com")) tries.push("https://wsrv.nl/?url=" + encodeURIComponent(tu.hostname + tu.pathname));
-        } catch (e) {}
-        if (m) {
-          const s = m[1].toLowerCase(), n = m[2].padStart(5, "0");
           for (const pre of ["", "1", "118"]) {
             const cid = pre + s + n;
             tries.push("https://pics.dmm.co.jp/digital/video/" + cid + "/" + cid + "ps.jpg");
           }
         }
+        if (!tries.includes(target)) tries.push(target);
         const PLACEHOLDER = { 19378: 1, 3424: 1 };
         let r = null, rBody = null, best = null, bestBody = null;
         for (const tUrl of tries) {
@@ -311,6 +322,8 @@ export default {
             const isDmm = tUrl.includes("pics.dmm.co.jp");
             const isPlaceholder = isDmm && ((rr.url || "").includes("now_printing") || PLACEHOLDER[buf.byteLength]);
             if (isPlaceholder) continue;
+            const dim = jpegSize(buf);
+            if (dim && dim.w > dim.h * 1.05) continue; // full spread: never serve
             if (!best || buf.byteLength > bestBody.byteLength) { best = rr; bestBody = buf; }
             if (buf.byteLength > 4000) { r = rr; rBody = buf; break; }
           } catch (e) {}
@@ -320,11 +333,7 @@ export default {
         // Worker-side weserv fetch is unreliable; if we fell back to a full
         // spread but a jdbstatic source exists, redirect the phone to the
         // front-cover crop instead.
-        const weservTry = tries.find(x => x.includes("wsrv.nl") && x.includes("fit=cover"));
-        const gotCrop = r && (r.url || "").includes("wsrv.nl");
-        if (weservTry && !gotCrop) {
-          return new Response(null, { status: 302, headers: { Location: weservTry, "Cache-Control": "max-age=3600" } });
-        }
+        // No redirect fallback: r is already verified portrait (crop or ps).
         const out = new Response(rBody, { headers: { "Content-Type": r.headers.get("Content-Type") || "image/jpeg", "Cache-Control": "max-age=86400" } });
         if (ctx) ctx.waitUntil(caches.default.put(cKey, out.clone()));
         return out;
@@ -361,7 +370,7 @@ export default {
         return json({ state: j.state, error: j.error || "", cookie, user_name: (j.data && j.data.user_name) || "" });
       }
       const data = await loadData(ctx);
-      if (u.pathname === "/health") return json({ ok: true, version: "1.1.25", total: data.items.length, updated_at: data.updated_at });
+      if (u.pathname === "/health") return json({ ok: true, version: "1.1.26", total: data.items.length, updated_at: data.updated_at });
       if (u.pathname === "/items") {
         const p = u.searchParams;
         const sort = SORTS[p.get("sort")] ? p.get("sort") : "score";
