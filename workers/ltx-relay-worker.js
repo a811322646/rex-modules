@@ -1,4 +1,4 @@
-// ltx-relay v1.1.26 — Jasna-LTX catalog relay for Rex module
+// ltx-relay v1.1.27 — Jasna-LTX catalog relay for Rex module
 // Data: qun950303/jasna-ltx mirror (data/movies.json), refreshed hourly.
 // v1.1.0: slim cache + stale-while-revalidate + precomputed sorts + edge-cached /items,
 // so cold isolates answer fast instead of re-fetching/parsing the 13MB source per request.
@@ -329,7 +329,7 @@ export default {
           } catch (e) {}
         }
         if (!r && best) { r = best; rBody = bestBody; }
-        if (!r) return json({ error: "upstream failed" }, 502);
+        if (!r) return new Response(null, { status: 302, headers: { Location: tries[0], "Cache-Control": "max-age=600" } }); // last resort: phone-side front crop, never a spread
         // Worker-side weserv fetch is unreliable; if we fell back to a full
         // spread but a jdbstatic source exists, redirect the phone to the
         // front-cover crop instead.
@@ -370,7 +370,7 @@ export default {
         return json({ state: j.state, error: j.error || "", cookie, user_name: (j.data && j.data.user_name) || "" });
       }
       const data = await loadData(ctx);
-      if (u.pathname === "/health") return json({ ok: true, version: "1.1.26", total: data.items.length, updated_at: data.updated_at });
+      if (u.pathname === "/health") return json({ ok: true, version: "1.1.27", total: data.items.length, updated_at: data.updated_at });
       if (u.pathname === "/items") {
         const p = u.searchParams;
         const sort = SORTS[p.get("sort")] ? p.get("sort") : "score";
