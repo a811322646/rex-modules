@@ -13,9 +13,9 @@
       "version": "2.2.0",
       "author": "小花生",
       "url": "https://raw.githubusercontent.com/xhs134/rex-modules/main/modules/hongguo.js",
-      "icon": "https://raw.githubusercontent.com/xhs134/rex-modules/main/icons/hongguo.png",
-      "iconurl": "https://raw.githubusercontent.com/xhs134/rex-modules/main/icons/hongguo.png",
-      "logo": "https://raw.githubusercontent.com/xhs134/rex-modules/main/icons/hongguo.png"
+      "icon": "https://xhs-icons.hsf134520.workers.dev/hongguo.png",
+      "iconurl": "https://xhs-icons.hsf134520.workers.dev/hongguo.png",
+      "logo": "https://xhs-icons.hsf134520.workers.dev/hongguo.png"
     }
   ]
 }
