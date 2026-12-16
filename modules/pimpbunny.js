@@ -13,7 +13,7 @@
 WidgetMetadata = {
   id: "forward.pimpbunny.xhs",
   title: "AV-PimpBunny",
-  version: "1.1.5",
+  version: "1.2.0",
   requiredVersion: "0.0.7",
   continuousPlay: true,
   description: "PimpBunny · 最新/观看最多/评分最高/独家/分类 + 搜索 · 副标题带时长/观看次数/点赞/发布时间，详情带剧照与相关推荐",
@@ -39,6 +39,7 @@ WidgetMetadata = {
     }
   ],
   modules: [
+    { id: "loadFavorites", title: "我的收藏", functionName: "loadFavorites", type: "video", cacheDuration: 30, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "loadFeatured", title: "精选视频", functionName: "loadFeatured", type: "video", cacheDuration: 300, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "loadLatest", title: "最新视频", functionName: "loadLatest", type: "video", cacheDuration: 300, params: [{ name: "page", title: "页码", type: "page" }] },
     {
@@ -151,18 +152,66 @@ function isShield(html) {
   return !html || html.indexOf("data-pow=") >= 0 || html.indexOf("Establishing a secure connection") >= 0;
 }
 async function fetchPage(url, params) {
+  // 中转优先：直连必撞 Shield 页（白等一趟），中转已解 PoW 且有源缓存
   var relay = relayOf(params);
   var html = "";
-  try { html = await httpGet(url); } catch (e) { html = ""; }
-  if (!isShield(html) && html.length > 5000) return html;
-  if (!relay) return html;
-  for (var i = 0; i < 3; i++) {
-    try {
-      var rhtml = await httpGet(relay + "/html?u=" + encodeURIComponent(url));
-      if (!isShield(rhtml) && rhtml.length > 5000) return rhtml;
-    } catch (e) {}
+  if (relay) {
+    for (var i = 0; i < 2; i++) {
+      try {
+        var rhtml = await httpGet(relay + "/html?u=" + encodeURIComponent(url));
+        if (!isShield(rhtml) && rhtml.length > 5000) return rhtml;
+      } catch (e) {}
+    }
   }
+  try { html = await httpGet(url); } catch (e) { html = ""; }
   return html;
+}
+
+// ---------- 收藏（模块 storage，长按条目加入/取消） ----------
+function getFavs() {
+  try { var v = Widget.storage.get("pb:favs"); var a = typeof v === "string" ? JSON.parse(v) : v; return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function setFavs(a) { try { Widget.storage.set("pb:favs", JSON.stringify(a.slice(0, 500))); } catch (e) {} }
+function favAction(isFav) {
+  return [{ id: "toggleFavorite", title: isFav ? "取消收藏" : "加入收藏", functionName: "toggleFavorite" }];
+}
+async function toggleFavorite(params) {
+  params = params || {};
+  var pageUrl = t(params.itemId);
+  if (!pageUrl) return { message: "没拿到条目" };
+  var favs = getFavs();
+  for (var i = 0; i < favs.length; i++) {
+    if (favs[i].link === pageUrl) { favs.splice(i, 1); setFavs(favs); return { message: "已取消收藏", refresh: true }; }
+  }
+  var title = t(params.title), cover = "", sub = "";
+  try {
+    var html = await fetchPage(pageUrl, params);
+    var d = parseDetail(html, baseOf(params));
+    title = title || d.title; cover = d.cover || "";
+    if (d.release) sub = d.release;
+  } catch (e) {}
+  favs.unshift({ link: pageUrl, t: title || pageUrl, c: cover, sub: sub, at: Date.now() });
+  setFavs(favs);
+  return { message: "已加入收藏", refresh: true };
+}
+async function loadFavorites(params) {
+  params = params || {};
+  if (params.peopleId) return loadModelWorks(params, t(params.peopleId));
+  var relay = relayOf(params);
+  var favs = getFavs();
+  if (!favs.length) {
+    return [{ id: "pb:fav-empty", type: "url", mediaType: "movie", title: "还没有收藏", subtitle: "在任意视频上长按，选「加入收藏」", description: "在任意视频上长按，选「加入收藏」，这里就会出现", link: "pb:fav-empty" }];
+  }
+  return favs.map(function (f) {
+    var coverShown = imgUrl(relay, f.c || "");
+    var link = f.link + "||" + encodeURIComponent(f.c || "") + "||" + encodeURIComponent(JSON.stringify({}));
+    return {
+      id: f.link, type: "url", mediaType: "movie", title: f.t || f.link,
+      subtitle: f.sub || "", description: f.sub || "",
+      coverUrl: coverShown, posterPath: coverShown, backdropPath: coverShown, posterUrl: coverShown, image: coverShown,
+      link: link, actions: favAction(true), customHeaders: { "User-Agent": UA }
+    };
+  });
 }
 
 function parseCards(html, params) {
@@ -170,6 +219,8 @@ function parseCards(html, params) {
   var relay = relayOf(params);
   var out = [];
   var seen = {};
+  var favSet = {};
+  getFavs().forEach(function (f) { favSet[f.link] = 1; });
   if (!html) return out;
   var re = /<a[^>]*class="[^"]*b6m-video"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
   var m;
@@ -240,6 +291,7 @@ function parseCards(html, params) {
       durationText: duration,
       mediaType: "movie",
       link: link,
+      actions: favAction(!!favSet[href]),
       customHeaders: { "User-Agent": UA }
     };
     if (modelObjs.length) item.peoples = peoplesOf(modelObjs, relay);
@@ -410,6 +462,10 @@ async function loadDetail(link, params) {
   var modelObjs = d.models.length ? d.models : (meta.models || []);
   if (modelObjs.length) detail.peoples = peoplesOf(modelObjs, relay);
   if (d.sources.length) {
+    meta.qs = d.sources.map(function (s) { return s.name; });
+    detail.link = pageUrl + "||" + encodeURIComponent(coverRaw) + "||" + encodeURIComponent(JSON.stringify(meta));
+    try { Widget.storage.set("pb:qs:" + pageUrl, JSON.stringify(meta.qs)); } catch (e) {}
+    detail.actions = favAction(getFavs().some(function (f) { return f.link === pageUrl; }));
     // 不设 videoUrl/分集：Rex 才会调 loadResource 并按画质分组展示资源页签
     // （模特分集点进去就是这条已验证路径；设了 videoUrl 只剩单个「其他」资源）
   } else if (/\/(?:onlyfans-creators|models)\//.test(pageUrl)) {
@@ -469,8 +525,16 @@ async function loadResource(params) {
   var base = baseOf(params);
   var relay = relayOf(params);
   if (!/^https?:\/\//i.test(pageUrl)) pageUrl = absUrl(base, pageUrl);
-  var html = await fetchPage(pageUrl, params);
-  var d = parseDetail(html, base);
+  var cachedQs = (parsed.meta && parsed.meta.qs) || null;
+  if (!cachedQs) { try { var sv = Widget.storage.get("pb:qs:" + pageUrl); cachedQs = typeof sv === "string" ? JSON.parse(sv) : sv; } catch (e) {} }
+  var d;
+  if (cachedQs && cachedQs.length && relay) {
+    // 详情已解析过画质：跳过再抓一遍详情页，直接给中转线（起播省一趟）
+    d = { sources: cachedQs.map(function (q) { return { name: q, url: "" }; }) };
+  } else {
+    var html = await fetchPage(pageUrl, params);
+    d = parseDetail(html, base);
+  }
   var order = { "720p": 0, "1080p": 1, "480p": 2, "360p": 3, "1440p": 4, "2160p": 5 };
   var wantQ = parsed.meta && parsed.meta.q;
   d.sources.sort(function (a, b) {
@@ -487,7 +551,7 @@ async function loadResource(params) {
         customHeaders: { "User-Agent": UA }
       });
     }
-    list.push({
+    if (s.url) list.push({
       name: s.name + " 直连",
       description: "MP4",
       url: s.url,

@@ -130,7 +130,7 @@
       "title": "AV-PimpBunny",
       "description": "PimpBunny · 最新/观看最多/评分最高/独家/分类 + 搜索 · 副标题带时长/观看次数/点赞/发布时间，详情带剧照与相关推荐",
       "requiredVersion": "0.0.7",
-      "version": "1.1.5",
+      "version": "1.2.0",
       "author": "小花生",
       "icon": "https://xhs-icons.hsf134520.workers.dev/pimpbunny.png",
       "url": "http://47.100.113.38:8083/api/modules/b6eff7c5-b7e9-41ab-a653-79dd2b78be2f/raw"

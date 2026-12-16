@@ -93,7 +93,7 @@ async function proxyBinary(target, range, jarIn) {
   if (resp.status === 403) {
     const text = await resp.text();
     const m = text.match(/data-pow="([^"]+)"/);
-    if (!m) return new Response(text, {status: 403, headers: {"Content-Type": "text/html"}});
+    if (!m) throw new Error("upstream403"); // 空403也走/play重试刷新，不透传播放器
     const pow = m[1];
     const answer = await solvePow(pow);
     const vresp = await fetch("https://pimpbunny.com/.bunny-shield/verify-pow", {
@@ -120,10 +120,31 @@ async function proxyBinary(target, range, jarIn) {
   return new Response(resp.body, {status: resp.status, headers});
 }
 
+// 详情页播放源缓存（isolate 内，5 分钟）：/html 顺手存，/play 命中跳过抓详情
+const srcCache = new Map();
+function extractSources(text) {
+  const un = text.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  const re = /"name":\[0,"(\d+p)"\][\s\S]{0,200}?"src":\[0,"([^"]+)"\]/g;
+  const sources = [];
+  let m;
+  while ((m = re.exec(un))) sources.push({name: m[1], url: m[2]});
+  return sources;
+}
+function cacheSources(target, sources, jar) {
+  if (!sources.length) return;
+  if (srcCache.size > 200) srcCache.clear();
+  srcCache.set(target, {sources, jar: jar ? Object.assign({}, jar) : null, at: Date.now()});
+}
+function cachedSources(target) {
+  const c = srcCache.get(target);
+  if (!c || Date.now() - c.at > 300000) return null;
+  return c;
+}
+
 export default {
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === "/health") return new Response("pb-relay 1.6.3");
+    if (url.pathname === "/health") return new Response("pb-relay 1.7.0");
     if (url.pathname === "/img" || url.pathname === "/stream") {
       const target = url.searchParams.get("u") || "";
       if (!/^https:\/\/pimpbunny\.com\//.test(target)) return new Response("bad u", {status: 400});
@@ -140,16 +161,19 @@ export default {
       let lastErr = null;
       for (let attempt = 0; attempt < 6; attempt++) {
         try {
-          if (attempt > 0) cached = null;
-          const page = await fetchWithShield(target);
-          const un = page.text.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-          const re = /"name":\[0,"(\d+p)"\][\s\S]{0,200}?"src":\[0,"([^"]+)"\]/g;
-          const sources = [];
-          let m;
-          while ((m = re.exec(un))) sources.push({name: m[1], url: m[2]});
+          let sources, jar;
+          const hit = attempt === 0 ? cachedSources(target) : null;
+          if (hit) { sources = hit.sources; jar = hit.jar; }
+          else {
+            if (attempt > 0) { cached = null; srcCache.delete(target); }
+            const page = await fetchWithShield(target);
+            sources = extractSources(page.text);
+            jar = page.jar;
+            cacheSources(target, sources, jar);
+          }
           if (!sources.length) { lastErr = new Error("no source"); continue; }
           const pick = sources.find(x => x.name === quality) || sources[0];
-          return await proxyBinary(pick.url, req.headers.get("Range"), page.jar);
+          return await proxyBinary(pick.url, req.headers.get("Range"), jar);
         } catch (e) {
           lastErr = e;
           if (!/upstream403|no source/.test(String(e && e.message || e))) break;
@@ -162,6 +186,7 @@ export default {
     if (!/^https:\/\/pimpbunny\.com\//.test(target)) return new Response("bad u", {status: 400});
     try {
       const r = await fetchWithShield(target);
+      cacheSources(target, extractSources(r.text), r.jar);
       return new Response(r.text, {status: 200, headers: {"Content-Type": "text/html; charset=utf-8", "X-Upstream-Status": String(r.status), "Cache-Control": "no-store"}});
     } catch (e) {
       return new Response("relay error: " + (e && e.message || e), {status: 502});
