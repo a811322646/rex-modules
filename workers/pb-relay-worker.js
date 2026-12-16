@@ -64,11 +64,11 @@ async function fetchWithShield(target) {
   } else if (resp.status === 200) {
     cached = {jar: Object.assign({}, jar), at: Date.now()};
   }
-  return {status: resp.status, text, url: resp.url};
+  return {status: resp.status, text, url: resp.url, jar};
 }
 
-async function proxyBinary(target, range) {
-  let jar = {};
+async function proxyBinary(target, range, jarIn) {
+  let jar = jarIn ? Object.assign({}, jarIn) : {};
   if (cached && Date.now() - cached.at < 20*60*1000) jar = Object.assign({}, cached.jar);
   async function go() {
     const headers = {"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9", "Accept": "text/html,application/xhtml+xml"};
@@ -110,12 +110,33 @@ async function proxyBinary(target, range) {
 export default {
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === "/health") return new Response("pb-relay 1.4.2");
+    if (url.pathname === "/health") return new Response("pb-relay 1.5.1");
     if (url.pathname === "/img" || url.pathname === "/stream") {
       const target = url.searchParams.get("u") || "";
       if (!/^https:\/\/pimpbunny\.com\//.test(target)) return new Response("bad u", {status: 400});
       try {
         return await proxyBinary(target, req.headers.get("Range"));
+      } catch (e) {
+        return new Response("relay error: " + (e && e.message || e), {status: 502});
+      }
+    }
+    if (url.pathname === "/play") {
+      const target = url.searchParams.get("u") || "";
+      const quality = url.searchParams.get("q") || "";
+      if (!/^https:\/\/pimpbunny\.com\//.test(target)) return new Response("bad u", {status: 400});
+      try {
+        let page = await fetchWithShield(target);
+        let sources = [];
+        for (let attempt = 0; attempt < 3 && !sources.length; attempt++) {
+          if (attempt > 0) { cached = null; page = await fetchWithShield(target); }
+          const un = page.text.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+          const re = /"name":\[0,"(\d+p)"\][\s\S]{0,200}?"src":\[0,"([^"]+)"\]/g;
+          let m;
+          while ((m = re.exec(un))) sources.push({name: m[1], url: m[2]});
+        }
+        if (!sources.length) return new Response("no source", {status: 404});
+        const pick = sources.find(x => x.name === quality) || sources[0];
+        return await proxyBinary(pick.url, req.headers.get("Range"), page.jar);
       } catch (e) {
         return new Response("relay error: " + (e && e.message || e), {status: 502});
       }
