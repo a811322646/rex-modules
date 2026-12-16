@@ -141,10 +141,81 @@ function cachedSources(target) {
   return c;
 }
 
+// 模特作品聚合：中转并行抓全部页，模块一次请求拿全（真机逐页抓要一分钟）
+const modelCache = new Map();
+function decodeHtml(s) {
+  return String(s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, " ").trim();
+}
+function parseCardsLite(html) {
+  const out = []; const seen = {};
+  const re = /<a[^>]*class="[^"]*b6m-video"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    let href = decodeHtml(m[1]);
+    if (href.indexOf("/zh/videos/") < 0) continue;
+    if (!/^https?:/.test(href)) href = "https://pimpbunny.com" + href;
+    if (seen[href]) continue;
+    const inner = m[2];
+    let cover = "", title = "";
+    const imgM = inner.match(/<img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"/) || inner.match(/<img[^>]+alt="([^"]*)"[^>]+src="([^"]+)"/);
+    if (imgM) {
+      if (/^https?:/.test(decodeHtml(imgM[1]))) { cover = decodeHtml(imgM[1]); title = decodeHtml(imgM[2]); }
+      else { title = decodeHtml(imgM[1]); cover = decodeHtml(imgM[2]); }
+    }
+    if (!title) { const tm = inner.match(/title="([^"]+)"/); if (tm) title = decodeHtml(tm[1]); }
+    if (!title) continue;
+    const durM = inner.match(/_duration_[^"]*"[^>]*>([^<]+)</) || inner.match(/>(\d{1,2}:\d{2}(?::\d{2})?)</);
+    const tail = html.slice(re.lastIndex, re.lastIndex + 3500);
+    const models = [];
+    const modelRe = /href="(\/zh\/(?:onlyfans-creators|models)\/[^"]+)"[^>]*>(?:<[^>]+>)*([^<]{1,60})/g;
+    let mm; const tailHead = tail.split(/_stats_/)[0];
+    while ((mm = modelRe.exec(tailHead))) {
+      const name = decodeHtml(mm[2]);
+      if (name && !models.some(x => x.name === name)) models.push({name, href: "https://pimpbunny.com" + mm[1]});
+    }
+    let views = "", likes = "", when = "";
+    const si = tail.indexOf("_stats_");
+    const statsHtml = si >= 0 ? tail.slice(si, si + 2500) : tail.slice(0, 2000);
+    const spans = []; const spanRe = /<span>([^<]+)<\/span>/g; let sm;
+    while ((sm = spanRe.exec(statsHtml))) spans.push(sm[1].trim());
+    if (spans.length >= 1) views = spans[0];
+    if (spans.length >= 2) likes = spans[1];
+    const whenM = statsHtml.match(/<div>([^<]*(?:分钟前|小时前|天前|周前|个月前|年前|刚刚)[^<]*)<\/div>/);
+    if (whenM) when = whenM[1].trim();
+    seen[href] = 1;
+    out.push({href, title, cover, d: durM ? durM[1].trim() : "", v: views, l: likes, w: when,
+      k: />4K</.test(inner) ? 1 : 0, models});
+  }
+  return out;
+}
+async function modelWorks(target) {
+  const hit = modelCache.get(target);
+  if (hit && Date.now() - hit.at < 600000) return hit.data;
+  const first = await fetchWithShield(target);
+  const totalM = first.text.match(/(\d[\d,]*)\s*个视频/);
+  const total = totalM ? parseInt(totalM[1].replace(/,/g, ""), 10) : 0;
+  const titleM = first.text.match(/<title>([^<|]+)/);
+  const ogI = first.text.match(/property="og:image" content="([^"]+)"/);
+  let works = parseCardsLite(first.text);
+  const pages = Math.min(20, Math.ceil((total || works.length) / 32));
+  if (pages > 1) {
+    const urls = [];
+    for (let i = 2; i <= pages; i++) urls.push(target.replace(/\/?$/, "/") + i + "/");
+    const htmls = await Promise.all(urls.map(u => fetchWithShield(u).then(r => r.text).catch(() => "")));
+    const seen = {}; works.forEach(w => { seen[w.href] = 1; });
+    for (const h of htmls) for (const w of parseCardsLite(h)) if (!seen[w.href]) { seen[w.href] = 1; works.push(w); }
+  }
+  const data = {total, title: titleM ? decodeHtml(titleM[1]) : "", avatar: ogI ? decodeHtml(ogI[1]) : "", works};
+  if (modelCache.size > 100) modelCache.clear();
+  modelCache.set(target, {data, at: Date.now()});
+  return data;
+}
+
 export default {
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === "/health") return new Response("pb-relay 1.7.0");
+    if (url.pathname === "/health") return new Response("pb-relay 1.8.0");
     if (url.pathname === "/img" || url.pathname === "/stream") {
       const target = url.searchParams.get("u") || "";
       if (!/^https:\/\/pimpbunny\.com\//.test(target)) return new Response("bad u", {status: 400});
@@ -180,6 +251,16 @@ export default {
         }
       }
       return new Response("relay error: " + (lastErr && lastErr.message || lastErr), {status: 502});
+    }
+    if (url.pathname === "/model") {
+      const target = url.searchParams.get("u") || "";
+      if (!/^https:\/\/pimpbunny\.com\//.test(target)) return new Response("bad u", {status: 400});
+      try {
+        const data = await modelWorks(target);
+        return new Response(JSON.stringify(data), {status: 200, headers: {"Content-Type": "application/json", "Cache-Control": "no-store"}});
+      } catch (e) {
+        return new Response("relay error: " + (e && e.message || e), {status: 502});
+      }
     }
     if (url.pathname !== "/html") return new Response("not found", {status: 404});
     const target = url.searchParams.get("u") || "";

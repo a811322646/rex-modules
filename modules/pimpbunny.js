@@ -13,7 +13,7 @@
 WidgetMetadata = {
   id: "forward.pimpbunny.xhs",
   title: "AV-PimpBunny",
-  version: "1.2.0",
+  version: "1.2.1",
   requiredVersion: "0.0.7",
   continuousPlay: true,
   description: "PimpBunny · 最新/观看最多/评分最高/独家/分类 + 搜索 · 副标题带时长/观看次数/点赞/发布时间，详情带剧照与相关推荐",
@@ -469,8 +469,32 @@ async function loadDetail(link, params) {
     // 不设 videoUrl/分集：Rex 才会调 loadResource 并按画质分组展示资源页签
     // （模特分集点进去就是这条已验证路径；设了 videoUrl 只剩单个「其他」资源）
   } else if (/\/(?:onlyfans-creators|models)\//.test(pageUrl)) {
-    // 模特页：她的全部视频作分集（站点分页 32/页，逐页拉全）
-    var works = parseCards(html, params);
+    // 模特页：她的全部视频作分集。中转聚合一次拿全（真机逐页抓十几页要一分钟），失败回退逐页
+    var works = null;
+    if (relay) {
+      try {
+        var mraw = await httpGet(relay + "/model?u=" + encodeURIComponent(pageUrl));
+        var mdata = JSON.parse(mraw);
+        if (mdata && Array.isArray(mdata.works) && mdata.works.length) {
+          var favSet2 = {};
+          getFavs().forEach(function (f) { favSet2[f.link] = 1; });
+          works = mdata.works.map(function (w) {
+            var meta2 = { d: w.d || "", v: w.v || "", l: w.l || "", w: w.w || "", m: (w.models || []).map(function (x) { return x.name; }).join(", "), models: w.models || [], k: w.k || 0 };
+            var sub2 = [w.d, w.k ? "4K" : "", w.v ? "👁 " + w.v : "", w.l ? "♥ " + w.l : "", w.w, meta2.m].filter(Boolean).join(" · ");
+            var cov2 = imgUrl(relay, w.cover || "");
+            return {
+              id: w.href, type: "url", mediaType: "movie", title: w.title, subtitle: sub2, description: sub2,
+              coverUrl: cov2, posterPath: cov2, backdropPath: cov2, posterUrl: cov2, image: cov2,
+              duration: durToSec(w.d), durationText: w.d || "",
+              link: w.href + "||" + encodeURIComponent(w.cover || "") + "||" + encodeURIComponent(JSON.stringify(meta2)),
+              actions: favAction(!!favSet2[w.href]), customHeaders: { "User-Agent": UA }
+            };
+          });
+        }
+      } catch (e) { works = null; }
+    }
+    if (!works) {
+    works = parseCards(html, params);
     var totalM = html.match(/(\d[\d,]*)\s*个视频/);
     var total = totalM ? parseInt(totalM[1].replace(/,/g, ""), 10) : works.length;
     var pages = Math.min(20, Math.ceil(total / 32));
@@ -487,6 +511,7 @@ async function loadDetail(link, params) {
           if (!seenW[w.id]) { seenW[w.id] = 1; works.push(w); }
         });
       });
+    }
     }
     if (works.length) {
       detail.mediaType = "tv";
