@@ -13,7 +13,7 @@
 WidgetMetadata = {
   id: "forward.pimpbunny.xhs",
   title: "AV-PimpBunny",
-  version: "1.1.4",
+  version: "1.1.5",
   requiredVersion: "0.0.7",
   continuousPlay: true,
   description: "PimpBunny · 最新/观看最多/评分最高/独家/分类 + 搜索 · 副标题带时长/观看次数/点赞/发布时间，详情带剧照与相关推荐",
@@ -39,7 +39,16 @@ WidgetMetadata = {
     }
   ],
   modules: [
-    { id: "loadLatest", title: "最新", functionName: "loadLatest", type: "video", cacheDuration: 300, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "loadFeatured", title: "精选视频", functionName: "loadFeatured", type: "video", cacheDuration: 300, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "loadLatest", title: "最新视频", functionName: "loadLatest", type: "video", cacheDuration: 300, params: [{ name: "page", title: "页码", type: "page" }] },
+    {
+      id: "loadModels", title: "模特", functionName: "loadModels", type: "video", cacheDuration: 600,
+      params: [
+        { name: "peopleId", title: "模特", type: "input" },
+        { name: "section", title: "分区", type: "enumeration", value: "works", enumOptions: [{ title: "作品", value: "works" }, { title: "资料", value: "profile" }] },
+        { name: "page", title: "页码", type: "page" }
+      ]
+    },
     { id: "loadViewed", title: "观看最多", functionName: "loadViewed", type: "video", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "loadRated", title: "评分最高", functionName: "loadRated", type: "video", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "loadExclusive", title: "独家", functionName: "loadExclusive", type: "video", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
@@ -66,14 +75,6 @@ WidgetMetadata = {
             { value: "exclusive", title: "独家" }
           ]
         },
-        { name: "page", title: "页码", type: "page" }
-      ]
-    },
-    {
-      id: "loadModels", title: "模特", functionName: "loadModels", type: "video", cacheDuration: 600,
-      params: [
-        { name: "peopleId", title: "模特", type: "input" },
-        { name: "section", title: "分区", type: "enumeration", value: "works", enumOptions: [{ title: "作品", value: "works" }, { title: "资料", value: "profile" }] },
         { name: "page", title: "页码", type: "page" }
       ]
     },
@@ -268,6 +269,7 @@ async function loadList(params, path, query) {
   var html = await fetchPage(paged(baseOf(params), path, params.page, query), params);
   return parseCards(html, params);
 }
+async function loadFeatured(params) { return loadList(params, "/zh/", ""); }
 async function loadLatest(params) { return loadList(params, "/zh/videos/", ""); }
 async function loadViewed(params) { return loadList(params, "/zh/videos/", "sort_by=video_viewed"); }
 async function loadRated(params) { return loadList(params, "/zh/videos/", "sort_by=rating"); }
