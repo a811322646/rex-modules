@@ -70,11 +70,22 @@ async function fetchWithShield(target) {
 async function proxyBinary(target, range, jarIn) {
   let jar = jarIn ? Object.assign({}, jarIn) : {};
   if (cached && Date.now() - cached.at < 20*60*1000) jar = Object.assign({}, cached.jar);
+  // 播放器常发无 Range / 开放 Range：整文件 arrayBuffer 必爆内存。
+  // 一律改成有界 Range 分片（8MB），返回 206 + Content-Range，播放器按需续拉。
+  let effRange = range || "";
+  const rm = /^bytes=(\d+)-(\d*)$/.exec(effRange.trim());
+  if (rm) {
+    const start = parseInt(rm[1], 10);
+    const end = rm[2] ? parseInt(rm[2], 10) : start + 8*1024*1024 - 1;
+    effRange = "bytes=" + start + "-" + Math.min(end, start + 8*1024*1024 - 1);
+  } else if (!effRange) {
+    effRange = "bytes=0-" + (8*1024*1024 - 1);
+  }
   async function go() {
     const headers = {"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9", "Accept": "text/html,application/xhtml+xml"};
     const ch = cookieHeader(jar);
     if (ch) headers["Cookie"] = ch;
-    if (range) headers["Range"] = range;
+    if (effRange) headers["Range"] = effRange;
     return fetch(target, {headers, redirect: "follow"});
   }
   let resp = await go();
@@ -96,21 +107,24 @@ async function proxyBinary(target, range, jarIn) {
     resp = await go();
     cookiesFrom(resp, jar);
   }
+  if (resp.status === 403) {
+    const text = await resp.text();
+    if (!/data-pow=/.test(text)) throw new Error("upstream403");
+    return new Response(text, {status: 403, headers: {"Content-Type": "text/html"}});
+  }
   const headers = new Headers();
   for (const k of ["Content-Type","Content-Length","Content-Range","Accept-Ranges","Cache-Control"]) {
     const v = resp.headers.get(k);
     if (v) headers.set(k, v);
   }
   headers.set("X-Upstream-Status", String(resp.status));
-  const buf = await resp.arrayBuffer();
-  headers.set("Content-Length", String(buf.byteLength));
-  return new Response(buf, {status: resp.status, headers});
+  return new Response(resp.body, {status: resp.status, headers});
 }
 
 export default {
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === "/health") return new Response("pb-relay 1.5.1");
+    if (url.pathname === "/health") return new Response("pb-relay 1.6.1");
     if (url.pathname === "/img" || url.pathname === "/stream") {
       const target = url.searchParams.get("u") || "";
       if (!/^https:\/\/pimpbunny\.com\//.test(target)) return new Response("bad u", {status: 400});
@@ -136,7 +150,21 @@ export default {
         }
         if (!sources.length) return new Response("no source", {status: 404});
         const pick = sources.find(x => x.name === quality) || sources[0];
-        return await proxyBinary(pick.url, req.headers.get("Range"), page.jar);
+        try {
+          return await proxyBinary(pick.url, req.headers.get("Range"), page.jar);
+        } catch (e) {
+          if (!/upstream403/.test(String(e && e.message || e))) throw e;
+          cached = null;
+          const page2 = await fetchWithShield(target);
+          const un2 = page2.text.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+          const re2 = /"name":\[0,"(\d+p)"\][\s\S]{0,200}?"src":\[0,"([^"]+)"\]/g;
+          const sources2 = [];
+          let m2;
+          while ((m2 = re2.exec(un2))) sources2.push({name: m2[1], url: m2[2]});
+          const pick2 = sources2.find(x => x.name === quality) || sources2[0];
+          if (!pick2) return new Response("no source", {status: 404});
+          return await proxyBinary(pick2.url, req.headers.get("Range"), page2.jar);
+        }
       } catch (e) {
         return new Response("relay error: " + (e && e.message || e), {status: 502});
       }
