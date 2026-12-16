@@ -13,7 +13,7 @@
 WidgetMetadata = {
   id: "forward.pimpbunny.xhs",
   title: "AV-PimpBunny",
-  version: "1.1.3",
+  version: "1.1.4",
   requiredVersion: "0.0.7",
   continuousPlay: true,
   description: "PimpBunny · 最新/观看最多/评分最高/独家/分类 + 搜索 · 副标题带时长/观看次数/点赞/发布时间，详情带剧照与相关推荐",
@@ -408,38 +408,28 @@ async function loadDetail(link, params) {
   var modelObjs = d.models.length ? d.models : (meta.models || []);
   if (modelObjs.length) detail.peoples = peoplesOf(modelObjs, relay);
   if (d.sources.length) {
-    var order = { "720p": 0, "1080p": 1, "480p": 2, "360p": 3, "1440p": 4, "2160p": 5 };
-    var sorted = d.sources.slice().sort(function (a, b) { return (order[a.name] == null ? 9 : order[a.name]) - (order[b.name] == null ? 9 : order[b.name]); });
-    var best = sorted[0];
-    detail.videoUrl = relay
-      ? relay + "/play?q=" + encodeURIComponent(best.name) + "&u=" + encodeURIComponent(pageUrl)
-      : best.url;
-    // 画质拆分集：详情里逐个点选（麻豆同款已验证形态），720p 默认第一
-    detail.episodeItems = sorted.map(function (src, idx) {
-      var qmeta = {};
-      for (var kk in meta) qmeta[kk] = meta[kk];
-      qmeta.q = src.name;
-      return {
-        id: pageUrl + "-q" + src.name,
-        type: "url",
-        title: src.name + (idx === 0 ? "（默认）" : ""),
-        episode: idx + 1,
-        mediaType: "movie",
-        coverUrl: coverShown,
-        posterPath: coverShown,
-        backdropPath: coverShown,
-        duration: durToSec(meta.d),
-        durationText: meta.d || "",
-        link: pageUrl + "||" + encodeURIComponent(coverRaw) + "||" + encodeURIComponent(JSON.stringify(qmeta)),
-        videoUrl: relay
-          ? relay + "/play?q=" + encodeURIComponent(src.name) + "&u=" + encodeURIComponent(pageUrl)
-          : src.url,
-        customHeaders: { "User-Agent": UA }
-      };
-    });
+    // 不设 videoUrl/分集：Rex 才会调 loadResource 并按画质分组展示资源页签
+    // （模特分集点进去就是这条已验证路径；设了 videoUrl 只剩单个「其他」资源）
   } else if (/\/(?:onlyfans-creators|models)\//.test(pageUrl)) {
-    // 模特页：她的视频作分集，点开直接播
+    // 模特页：她的全部视频作分集（站点分页 32/页，逐页拉全）
     var works = parseCards(html, params);
+    var totalM = html.match(/(\d[\d,]*)\s*个视频/);
+    var total = totalM ? parseInt(totalM[1].replace(/,/g, ""), 10) : works.length;
+    var pages = Math.min(20, Math.ceil(total / 32));
+    if (pages > 1) {
+      var seenW = {};
+      works.forEach(function (w) { seenW[w.id] = 1; });
+      var pageUrls = [];
+      for (var pi = 2; pi <= pages; pi++) pageUrls.push(pageUrl.replace(/\/?$/, "/") + pi + "/");
+      var pageHtmls = await Promise.all(pageUrls.map(function (u) {
+        return fetchPage(u, params).catch(function () { return ""; });
+      }));
+      pageHtmls.forEach(function (ph) {
+        parseCards(ph, params).forEach(function (w) {
+          if (!seenW[w.id]) { seenW[w.id] = 1; works.push(w); }
+        });
+      });
+    }
     if (works.length) {
       detail.mediaType = "tv";
       detail.episodeItems = works.map(function (w, idx) {
@@ -459,10 +449,6 @@ async function loadDetail(link, params) {
           customHeaders: { "User-Agent": UA }
         };
       });
-      var first = works[0];
-      detail.videoUrl = relay
-        ? relay + "/play?q=720p&u=" + encodeURIComponent(first.id)
-        : "";
     }
   }
   // 相关推荐：详情页相似视频卡（同列表卡结构），排除自己
