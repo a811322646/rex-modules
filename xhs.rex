@@ -140,7 +140,7 @@
       "title": "国产-糖心Vlog",
       "description": "糖心Vlog · 精选推荐/最新视频/Cosplay/黑料吃瓜/标签/演员 + 搜索 · 副标题带演员与时长，详情带发布时间与相关推荐",
       "requiredVersion": "0.0.7",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "小花生",
       "icon": "https://raw.githubusercontent.com/speedoa/rexicon/main/icon/%E9%80%8F%E6%98%8E%E7%89%88/%E7%B3%96%E5%BF%83/%E7%B3%96%E5%BF%83%C2%B7%E6%A9%99%E7%B2%89%E6%B8%90%E5%8F%98.png",
       "url": "http://47.100.113.38:8083/api/modules/6e6a3fdf-abb3-465c-b93d-3528fd24f8e8/raw"
