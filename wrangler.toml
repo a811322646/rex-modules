@@ -1,0 +1,3 @@
+name = "ltx-relay"
+main = "workers/ltx-relay-worker.js"
+compatibility_date = "2026-12-18"
